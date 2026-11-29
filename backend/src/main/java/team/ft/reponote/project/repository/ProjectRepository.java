@@ -1,64 +1,45 @@
 package team.ft.reponote.project.repository;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.persistence.LockModeType;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import team.ft.reponote.common.error.Problem;
+import team.ft.reponote.project.entity.Project;
 
-@Repository
-public class ProjectRepository {
-  private final JdbcTemplate db;
+public interface ProjectRepository extends JpaRepository<Project, String> {
+  List<Project> findByUserIdOrderByCreatedAtDescIdAsc(long userId);
+  List<Project> findByUserIdAndRepoNameContainingIgnoreCaseOrderByCreatedAtDescIdAsc(long userId, String keyword);
+  Optional<Project> findByIdAndUserId(String id, long userId);
+  Optional<Project> findByUserIdAndGithubId(long userId, long githubId);
 
-  public ProjectRepository(JdbcTemplate db) {
-    this.db = db;
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Project p where p.id = :id and p.user.id = :userId")
+  Optional<Project> lockByIdAndUserId(@Param("id") String id, @Param("userId") long userId);
+
+  @Transactional(readOnly = true)
+  default Map<String, Object> findOwned(long userId, String id) {
+    return findByIdAndUserId(id, userId).orElseThrow(Problem::missing).toData();
   }
 
-  private Map<String, Object> one(String sql, Object... args) {
-    return db.queryForList(sql, args).stream().findFirst().orElseThrow(Problem::missing);
+  @Transactional(readOnly = true)
+  default List<Map<String, Object>> findAllOwned(long userId) {
+    return findByUserIdOrderByCreatedAtDescIdAsc(userId).stream().map(Project::toData).toList();
   }
 
-  public Map<String, Object> findOwned(long userId, String id) {
-    return one("SELECT * FROM projects WHERE id=? AND user_id=?", id, userId);
+  @Transactional
+  default Map<String, Object> lockOwned(long userId, String id) {
+    return lockByIdAndUserId(id, userId).orElseThrow(Problem::missing).toData();
   }
 
-  public List<Map<String, Object>> findAllOwned(long userId) {
-    return db.queryForList(
-        "SELECT * FROM projects WHERE user_id=? ORDER BY created_at DESC,id", userId);
+  @Transactional(readOnly = true)
+  default Map<String, Object> findDataById(String id) {
+    return findById(id).orElseThrow(Problem::missing).toData();
   }
 
-  public String insert(long userId, JsonNode repo) {
-    long githubId = repo.path("id").asLong();
-    String id = UUID.randomUUID().toString();
-    db.update(
-        """
-INSERT INTO projects(id,user_id,github_id,owner_login,repo_name,description,branch_name,repo_type)
-VALUES(?,?,?,?,?,?,?,?)
-""",
-        id,
-        userId,
-        githubId,
-        repo.path("owner").path("login").asText(),
-        repo.path("name").asText(),
-        repo.path("description").asText(""),
-        repo.path("default_branch").asText(),
-        repo.path("owner").path("type").asText().equals("Organization") ? "팀" : "개인");
-    return id;
-  }
-
-  public Map<String, Object> lockOwned(long userId, String id) {
-    return one("SELECT id FROM projects WHERE id=? AND user_id=? FOR UPDATE", id, userId);
-  }
-
-  public Map<String, Object> findById(String id) {
-    return one("SELECT * FROM projects WHERE id=?", id);
-  }
-
-  public Optional<String> findIdByGitHubId(long userId, long githubId) {
-    return db
-        .queryForList("SELECT id FROM projects WHERE user_id=? AND github_id=?", userId, githubId)
-        .stream()
-        .findFirst()
-        .map(row -> row.get("id").toString());
+  @Transactional(readOnly = true)
+  default Optional<String> findIdByGitHubId(long userId, long githubId) {
+    return findByUserIdAndGithubId(userId, githubId).map(Project::getId);
   }
 }

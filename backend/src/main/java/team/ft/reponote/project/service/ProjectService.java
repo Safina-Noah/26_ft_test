@@ -8,13 +8,16 @@ import team.ft.reponote.analysis.repository.AnalysisRepository;
 import team.ft.reponote.common.error.Problem;
 import team.ft.reponote.github.client.GitHubClient;
 import team.ft.reponote.image.service.ImageService;
-import team.ft.reponote.project.dto.RegisterProjectsRequest;
-import team.ft.reponote.project.dto.RepositorySelection;
 import team.ft.reponote.project.repository.ProjectRepository;
+import team.ft.reponote.project.repository.ProjectDeletionRepository;
+import team.ft.reponote.project.dto.*;
+import team.ft.reponote.project.entity.Project;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ProjectService {
   private final ProjectRepository projects;
+  private final ProjectDeletionRepository deletion;
   private final ProjectRegistrationService registrations;
   private final AnalysisRepository analyses;
   private final AnalysisJobRepository jobs;
@@ -24,6 +27,7 @@ public class ProjectService {
 
   public ProjectService(
       ProjectRepository projects,
+      ProjectDeletionRepository deletion,
       ProjectRegistrationService registrations,
       AnalysisRepository analyses,
       AnalysisJobRepository jobs,
@@ -31,6 +35,7 @@ public class ProjectService {
       GitHubClient github,
       team.ft.reponote.analysis.repository.AnalysisSectionRepository sections) {
     this.projects = projects;
+    this.deletion = deletion;
     this.registrations = registrations;
     this.analyses = analyses;
     this.jobs = jobs;
@@ -39,44 +44,64 @@ public class ProjectService {
     this.sections = sections;
   }
 
-  public List<Map<String, Object>> list(long userId) {
-    return projects.findAllOwned(userId).stream().map(p -> card(userId, p)).toList();
+  @Transactional(readOnly = true)
+  public List<ProjectCardResponse> list(long userId, String keyword) {
+    List<Project> found = keyword == null || keyword.isBlank()
+        ? projects.findByUserIdOrderByCreatedAtDescIdAsc(userId)
+        : projects.findByUserIdAndRepoNameContainingIgnoreCaseOrderByCreatedAtDescIdAsc(userId, keyword.trim());
+    return found.stream().map(p -> card(userId, p.toData())).toList();
   }
 
   public Map<String, Object> findForAnalysis(String id) {
-    return projects.findById(id);
+    return projects.findDataById(id);
   }
 
-  public Map<String, Object> card(long userId, Map<String, Object> p) {
+  public ProjectCardResponse card(long userId, Map<String, Object> p) {
     String id = p.get("id").toString();
     var latest = analyses.findLatest(id);
-    var result = new LinkedHashMap<String, Object>();
-    result.put("id", id);
-    result.put("owner", p.get("owner_login"));
-    result.put("title", p.get("repo_name"));
-    result.put("description", p.get("description"));
-    result.put("type", p.get("repo_type"));
-    result.put("full", latest.isPresent());
-    result.put("color", "violet");
-    result.put("art", "image");
-    result.put("tags", List.of());
     var job = new LinkedHashMap<>(jobs.findLatest(id));
     if (job.get("id") != null) job.put("sections", sections.summary(job.get("id").toString()));
-    result.put("job", job);
-    result.put(
-        "complete",
-        latest
+    boolean complete = latest
             .map(
                 a ->
                     Boolean.TRUE.equals(a.get("complete"))
                         || Integer.valueOf(1).equals(a.get("complete")))
-            .orElse(false));
-    result.put("imageUrl", images.latestUrl(userId, id, "project").orElse(null));
-    result.put("analysisId", latest.map(a -> a.get("id")).orElse(null));
-    return result;
+            .orElse(false);
+    return new ProjectCardResponse(id, (String) p.get("owner_login"), (String) p.get("repo_name"),
+        (String) p.get("description"), (String) p.get("repo_type"), latest.isPresent(),
+        "violet", "image", List.of(), job, complete,
+        images.latestUrl(userId, id, "project").orElse(null),
+        latest.map(a -> a.get("id").toString()).orElse(null));
   }
 
-  public Map<String, Object> register(long userId, RegisterProjectsRequest request) {
+  @Transactional(readOnly = true)
+  public ProjectResponse get(long userId, String id) {
+    return ProjectResponse.from(projects.findByIdAndUserId(id, userId).orElseThrow(Problem::missing));
+  }
+
+  @Transactional
+  public ProjectResponse update(long userId, String id, ProjectUpdateRequest input) {
+    Project project = projects.lockByIdAndUserId(id, userId).orElseThrow(Problem::missing);
+    project.updateDescription(input.description());
+    return ProjectResponse.from(project);
+  }
+
+  @Transactional
+  public void delete(long userId, String id) {
+    Project project = projects.lockByIdAndUserId(id, userId).orElseThrow(Problem::missing);
+    if (jobs.findActiveId(id).isPresent())
+      throw new Problem(HttpStatus.CONFLICT, "PROJECT_BUSY", "분석이 끝난 뒤 프로젝트를 삭제해주세요.", false);
+    deletion.deleteDependents(id);
+    projects.delete(project);
+    projects.flush();
+  }
+
+  public ProjectResponse create(long userId, ProjectCreateRequest input) {
+    var result = register(userId, new RegisterProjectsRequest(List.of(new RepositorySelection(input.owner(), input.name()))));
+    return get(userId, result.projectIds().getFirst());
+  }
+
+  public RegisterProjectsResponse register(long userId, RegisterProjectsRequest request) {
     Set<Long> accessible = new HashSet<>();
     github.repositories(userId).forEach(r -> accessible.add(r.path("id").asLong()));
     List<String> ids = new ArrayList<>();
@@ -87,7 +112,7 @@ public class ProjectService {
             HttpStatus.FORBIDDEN, "REPO_ACCESS", "GitHub 계정으로 접근 가능한 레포를 선택해주세요.", false);
       try {
         ids.add(registrations.register(userId, repo));
-      } catch (org.springframework.dao.DuplicateKeyException e) {
+      } catch (org.springframework.dao.DataIntegrityViolationException e) {
         ids.add(
             projects
                 .findIdByGitHubId(userId, repo.path("id").asLong())
@@ -96,6 +121,6 @@ public class ProjectService {
     }
     // Each repository is independently committed. Retrying the same batch reuses successful
     // registrations.
-    return Map.of("projectIds", ids);
+    return new RegisterProjectsResponse(List.copyOf(ids));
   }
 }

@@ -21,7 +21,7 @@ class GitHubOAuthTest {
     Json json = new Json(new ObjectMapper());
     TokenCipher cipher = new TokenCipher("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
     UserRepository users = mock(UserRepository.class);
-    when(users.findById(1)).thenReturn(Map.of("access_token", cipher.encrypt("test-oauth-token")));
+    when(users.findDataById(1)).thenReturn(Map.of("access_token", cipher.encrypt("test-oauth-token")));
     RemoteHttp http = spy(new RemoteHttp(json));
     ArrayNode first = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
     for (int i = 0; i < 100; i++) first.addObject().put("id", i);

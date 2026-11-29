@@ -199,7 +199,7 @@ class WorkspaceIntegrationTest {
         Map.of(),
         Map.of());
     assertThat(versions.findLatest(project)).isEmpty();
-    String encrypted = users.findById(owner).get("access_token").toString();
+    String encrypted = users.findDataById(owner).get("access_token").toString();
     assertThat(encrypted).doesNotContain("test-token");
     assertThat(cipher.decrypt(encrypted)).isEqualTo("test-token");
     assertThat(cipher.encrypt("test-token")).isNotEqualTo(encrypted);
@@ -361,10 +361,13 @@ class WorkspaceIntegrationTest {
         "UPDATE analysis_jobs SET next_run=DATEADD('DAY',1,CURRENT_TIMESTAMP) WHERE status='QUEUED'"
             + " AND id<>?",
         id);
+    // Force this fixture due: DB CURRENT_TIMESTAMP and Instant.now can differ slightly.
+    jdbc.update("UPDATE analysis_jobs SET next_run=DATEADD('SECOND',-1,CURRENT_TIMESTAMP) WHERE id=?", id);
     var first = jobs.claimNext().orElseThrow();
     jobs.pinSha(id, first.claim(), "abc");
     var snapshot = new AnalysisContractTest().snapshot();
     sectionService.initialize(first, snapshot);
+    jdbc.update("UPDATE analysis_sections SET next_run=DATEADD('SECOND',-1,CURRENT_TIMESTAMP) WHERE job_id=?", id);
     assertThat(sectionService.next(first))
         .contains(team.ft.reponote.analysis.model.AnalysisSection.OVERVIEW);
     sectionService.fail(
@@ -372,6 +375,7 @@ class WorkspaceIntegrationTest {
         team.ft.reponote.analysis.model.AnalysisSection.OVERVIEW,
         new Problem(
             org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMIT", "잠시 후 재시도", true));
+    jdbc.update("UPDATE analysis_jobs SET next_run=DATEADD('SECOND',-1,CURRENT_TIMESTAMP) WHERE id=?", id);
     var second = jobs.claimNext().orElseThrow();
     assertThat(sectionService.next(second))
         .contains(team.ft.reponote.analysis.model.AnalysisSection.ARCHITECTURE);
@@ -390,6 +394,9 @@ class WorkspaceIntegrationTest {
                     snapshot))
         .hasMessageContaining("소유권");
     sectionService.retry(owner, id, "architecture");
+    // Control eligibility explicitly; this test checks lease fencing rather than clock precision.
+    jdbc.update("UPDATE analysis_jobs SET next_run=DATEADD('SECOND',-1,CURRENT_TIMESTAMP) WHERE id=?", id);
+    jdbc.update("UPDATE analysis_sections SET next_run=DATEADD('SECOND',-1,CURRENT_TIMESTAMP) WHERE job_id=? AND section_key='architecture'", id);
     var resumed = jobs.claimNext().orElseThrow();
     assertThat(sectionService.snapshot(resumed).sha()).isEqualTo("abc");
     assertThat(sectionService.next(resumed))

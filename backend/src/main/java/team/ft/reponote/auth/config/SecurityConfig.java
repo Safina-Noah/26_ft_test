@@ -32,7 +32,8 @@ public class SecurityConfig {
     http.authorizeHttpRequests(
             a ->
                 a.requestMatchers(
-                        "/api/health", "/api/csrf", "/api/me", "/error", "/oauth2/**", "/login/**")
+                        "/api/health", "/api/csrf", "/api/me", "/error", "/oauth2/**", "/login/**",
+                        "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**")
                     .permitAll()
                     .anyRequest()
                     .authenticated())

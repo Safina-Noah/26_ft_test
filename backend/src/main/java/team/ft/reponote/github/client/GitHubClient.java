@@ -29,7 +29,7 @@ public class GitHubClient {
 
   public JsonNode get(long userId, String path) {
     if (!path.startsWith("/")) throw Problem.invalid("잘못된 GitHub 경로");
-    String token = cipher.decrypt(users.findById(userId).get("access_token").toString());
+    String token = cipher.decrypt(users.findDataById(userId).get("access_token").toString());
     return http.send(
         http.request("https://api.github.com" + path, token, 40)
             .header("X-GitHub-Api-Version", "2022-11-28")

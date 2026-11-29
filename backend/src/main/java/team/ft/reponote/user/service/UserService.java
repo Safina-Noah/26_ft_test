@@ -16,7 +16,7 @@ public class UserService {
   }
 
   public UserProfile profile(long id) {
-    var user = users.findById(id);
+    var user = users.findDataById(id);
     return new UserProfile(
         id,
         user.get("login").toString(),

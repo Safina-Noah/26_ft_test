@@ -32,6 +32,18 @@ export async function upload(file, projectId) {
   if (projectId) body.append("projectId", projectId);
   return request("/images", { method: "POST", body });
 }
+export const projectApi = {
+  list: (keyword = "") => request("/projects?keyword=" + encodeURIComponent(keyword)),
+  get: (id) => request("/projects/" + encodeURIComponent(id)),
+  create: (input) => request("/projects", { method: "POST", body: JSON.stringify(input) }),
+  importRepositories: (repositories) => request("/projects/import", {
+    method: "POST", body: JSON.stringify({ repositories }),
+  }),
+  update: (id, input) => request("/projects/" + encodeURIComponent(id), {
+    method: "PUT", body: JSON.stringify(input),
+  }),
+  remove: (id) => request("/projects/" + encodeURIComponent(id), { method: "DELETE" }),
+};
 export function adaptAnalysis(response, projectId) {
   const data = response.payload;
   const ranges = data.codeExplanations;

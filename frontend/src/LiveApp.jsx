@@ -11,7 +11,7 @@ import { Brand, Header, Cover } from "./Workspace";
 import { Detail } from "./Analysis";
 import { AnalysisProgress } from "./AnalysisProgress";
 import { navigate, useRoute } from "./useWorkspace";
-import { request, upload, adaptAnalysis } from "./api";
+import { request, upload, adaptAnalysis, projectApi } from "./api";
 
 function ErrorMessage({ error }) {
   return error ? (
@@ -227,15 +227,12 @@ function RepositoryPicker({ projects, onDone, onLogout, loggingOut, login }) {
             setBusy(true);
             setError("");
             try {
-              await request("/projects", {
-                method: "POST",
-                body: JSON.stringify({
-                  repositories: selected.map((r) => ({
+              await projectApi.importRepositories(
+                  selected.map((r) => ({
                     owner: r.owner.login,
                     name: r.name,
                   })),
-                }),
-              });
+              );
               await onDone();
             } catch (e) {
               setError(e.message);
@@ -283,6 +280,47 @@ function Jobs({ projects, refresh }) {
 function ProjectCards({ projects, refresh, onError }) {
   const [pending, setPending] = useState("");
   const [filter, setFilter] = useState("전체");
+  const [keyword, setKeyword] = useState("");
+  const [searchIds, setSearchIds] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [editing, setEditing] = useState(null);
+  async function search(e) {
+    e.preventDefault();
+    if (!keyword.trim()) { setSearchIds(null); return; }
+    setSearching(true);
+    try {
+      setSearchIds((await projectApi.list(keyword.trim())).map((p) => p.id));
+    } catch (e) { onError(e.message); }
+    finally { setSearching(false); }
+  }
+  async function edit(p) {
+    setPending(p.id);
+    try {
+      const detail = await projectApi.get(p.id);
+      setEditing({ id: detail.id, title: detail.title, description: detail.description || "" });
+    } catch (e) { onError(e.message); }
+    finally { setPending(""); }
+  }
+  async function save(e) {
+    e.preventDefault();
+    setPending(editing.id);
+    try {
+      await projectApi.update(editing.id, { description: editing.description });
+      setEditing(null);
+      await refresh();
+    } catch (e) { onError(e.message); }
+    finally { setPending(""); }
+  }
+  async function remove(p) {
+    if (!window.confirm(p.title + " 프로젝트와 분석·메모·이미지를 삭제할까요? 되돌릴 수 없습니다.")) return;
+    setPending(p.id);
+    try {
+      await projectApi.remove(p.id);
+      if (editing?.id === p.id) setEditing(null);
+      await refresh();
+    } catch (e) { onError(e.message); }
+    finally { setPending(""); }
+  }
   async function analyse(p) {
     setPending(p.id);
     try {
@@ -309,6 +347,23 @@ function ProjectCards({ projects, refresh, onError }) {
             레포 추가
           </a>
         </div>
+        <form className="repo-search" onSubmit={search}>
+          <input type="search" aria-label="등록한 프로젝트 이름 검색" placeholder="프로젝트 이름 검색"
+            value={keyword} onChange={(e) => { setKeyword(e.target.value); if (!e.target.value.trim()) setSearchIds(null); }} />
+          <button className="btn soft small" disabled={searching}>{searching ? "검색 중…" : "검색"}</button>
+          {searchIds !== null && <button type="button" className="btn soft small" onClick={() => { setKeyword(""); setSearchIds(null); }}>전체 보기</button>}
+        </form>
+        {editing && <form className="panel form" onSubmit={save}>
+          <h2>{editing.title} 설명 수정</h2>
+          <label>프로젝트 설명
+            <textarea maxLength={2000} rows={4} value={editing.description}
+              onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
+          </label>
+          <div className="card-actions">
+            <button className="btn primary small" disabled={!!pending}>저장</button>
+            <button type="button" className="btn soft small" disabled={!!pending} onClick={() => setEditing(null)}>취소</button>
+          </div>
+        </form>}
         <div className="filter-row">
           <div className="seg">
             {["전체", "개인", "팀"].map((f) => (
@@ -325,6 +380,7 @@ function ProjectCards({ projects, refresh, onError }) {
         </div>
         <div className="cards">
           {projects
+            .filter((p) => searchIds === null || searchIds.includes(p.id))
             .filter((p) => filter === "전체" || p.type === filter)
             .map((p) => (
               <article className="project-card" key={p.id}>
@@ -354,6 +410,10 @@ function ProjectCards({ projects, refresh, onError }) {
                   )}
                   {p.job.sections?.length > 0 && <p className="section-count">{p.job.sections.filter(s=>s.status==="COMPLETED").length} / {p.job.sections.length}개 항목 완료</p>}
                   <div className="card-actions">
+                    <button className="btn soft small" disabled={!!pending} onClick={() => edit(p)}>설명 수정</button>
+                    <button className="btn soft small" disabled={!!pending || ["RUNNING", "QUEUED"].includes(p.job.status)}
+                      title={["RUNNING", "QUEUED"].includes(p.job.status) ? "분석이 끝난 뒤 삭제할 수 있어요." : "프로젝트 삭제"}
+                      onClick={() => remove(p)}>삭제</button>
                     {p.full && (
                       <a
                         className="btn primary small"

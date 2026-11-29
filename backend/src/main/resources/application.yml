@@ -8,6 +8,10 @@ server:
         same-site: lax
         secure: ${COOKIE_SECURE:false}
 spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   datasource:
     url: ${DB_URL:jdbc:mariadb://localhost:3306/reponote}
     username: ${DB_USERNAME:reponote}
@@ -33,6 +37,12 @@ spring:
             client-id: ${GITHUB_CLIENT_ID:unconfigured}
             client-secret: ${GITHUB_CLIENT_SECRET:unconfigured}
             redirect-uri: ${GITHUB_CALLBACK_URL:http://localhost:5173/login/oauth2/code/github}
+springdoc:
+  swagger-ui:
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
 app:
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
   token-key: ${TOKEN_ENCRYPTION_KEY:}

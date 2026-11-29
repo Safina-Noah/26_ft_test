@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   return {
     server: {
       proxy: Object.fromEntries(
-        ["/api", "/oauth2", "/login"].map((path) => [
+        ["/api", "/oauth2", "/login", "/swagger-ui", "/v3/api-docs"].map((path) => [
           path,
           { target, changeOrigin: true },
         ]),
