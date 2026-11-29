@@ -78,6 +78,20 @@ erDiagram
 
 한 사용자는 여러 프로젝트를 가질 수 있고 같은 저장소도 사용자별로 등록할 수 있습니다. `(user_id, github_id)` 유일 제약으로 사용자별 중복을 막습니다. JPA 관계는 Project→User 단방향으로 충분하며 사용자 삭제 cascade는 설정하지 않았습니다.
 
-분석·메모·이미지는 기존 JDBC 저장소를 유지합니다. UserRepository는 JpaRepository이며 OAuth 원자적 upsert만 MariaDB native query, 프로필 수정은 JPQL입니다. Flyway 이력은 변경하지 않고 Hibernate로 User/Project 매핑을 검증합니다.
+분석·메모·이미지까지 모두 Entity·JpaRepository로 전환했습니다. 복합키는 @EmbeddedId로 매핑합니다. UserRepository는 JpaRepository이며 OAuth 원자적 upsert만 MariaDB native query, 프로필 수정은 JPQL입니다. Flyway 이력은 변경하지 않고 Hibernate로 전체 Entity 매핑을 검증합니다.
 
-프로젝트 삭제 시 활성 분석을 먼저 확인하고, 이미지 본문→이미지→기능 메모→분석 버전→분석 항목→분석 작업→Project 순으로 삭제합니다. User와 다른 프로젝트는 삭제하지 않습니다.
+프로젝트 삭제 시 활성 분석을 먼저 확인하고 Entity의 REMOVE cascade로 분석·메모·작업·항목·이미지·본문을 정리합니다. User와 다른 프로젝트는 삭제하지 않습니다.
+
+
+## 전체 Entity 매핑
+
+| Entity | 테이블 | 주요 관계 |
+|---|---|---|
+| AnalysisJob | analysis_jobs | Project, 분석 항목 REMOVE cascade |
+| AnalysisSectionState | analysis_sections | AnalysisJob, AnalysisSectionId 복합키 |
+| ProjectAnalysis | project_analyses | Project, FeatureWriting REMOVE cascade |
+| FeatureWriting | feature_writings | ProjectAnalysis, FeatureWritingId 복합키 |
+| Image | images | User, 선택 Project, ImageContent REMOVE cascade |
+| ImageContent | image_contents | Image, PK=image_id |
+
+기존 AnalysisSection enum과 구분하기 위해 DB Entity 이름은 AnalysisSectionState로 정했습니다. 기존 스키마에 없는 job_id FK는 추가하지 않았습니다.

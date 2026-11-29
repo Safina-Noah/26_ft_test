@@ -6,7 +6,7 @@
 
 RepoNote는 GitHub 코드·커밋과 본인 기여를 근거로 학습·면접 준비 자료를 만드는 서비스입니다. 대상은 프로젝트 경험과 구현 원리를 설명하려는 학생·개발자입니다.
 
-최종 MVP 제안은 GitHub 로그인 → 저장소 등록 → 코드·기여 분석 확인 → 설명·기능별 메모 정리입니다. Project CRUD는 이 흐름의 관리 기능입니다. 확장 기능 후보는 분석 버전·항목별 재시도와 이미지·Markdown 내보내기입니다. 이번 변경에서 GitHub 저장소 자체 수정·삭제와 전체 저장 계층 JPA 전환은 제외했습니다.
+최종 MVP 제안은 GitHub 로그인 → 저장소 등록 → 코드·기여 분석 확인 → 설명·기능별 메모 정리입니다. Project CRUD는 이 흐름의 관리 기능입니다. 확장 기능 후보는 분석 버전·항목별 재시도와 이미지·Markdown 내보내기입니다. 이번 변경에서 GitHub 저장소 자체 수정·삭제와 GitHub 외부 저장소의 데이터 변경은 제외했습니다.
 
 | 기능 | 사용자 동작 | Backend 처리 | 담당자 |
 |---|---|---|---|
@@ -25,7 +25,7 @@ RepoNote는 GitHub 코드·커밋과 본인 기여를 근거로 학습·면접 �
 
 ## Database Design
 
-[ERD와 JPA 매핑](erd.md). User/Project와 ManyToOne 관계를 추가하고 기존 UUID·유일 제약·Flyway 이력을 유지합니다. 분석·메모·이미지는 JDBC입니다.
+[ERD와 JPA 매핑](erd.md). User/Project와 ManyToOne 관계를 추가하고 기존 UUID·유일 제약·Flyway 이력을 유지합니다. 분석·메모·이미지까지 모두 JPA로 관리합니다. 복합키·조건부 JPQL UPDATE·행 잠금·삭제 cascade를 적용했습니다.
 
 ## REST API Design
 

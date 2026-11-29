@@ -1,48 +1,59 @@
 package team.ft.reponote.analysis.repository;
 
+import jakarta.persistence.LockModeType;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+import team.ft.reponote.analysis.entity.ProjectAnalysis;
 import team.ft.reponote.common.error.Problem;
 
-@Repository
-public class AnalysisRepository {
-  private final JdbcTemplate db;
+@Transactional(readOnly = true)
+public interface AnalysisRepository extends JpaRepository<ProjectAnalysis, String> {
+  Optional<ProjectAnalysis> findFirstByProjectIdOrderByCreatedAtDescIdDesc(String projectId);
 
-  public AnalysisRepository(JdbcTemplate db) {
-    this.db = db;
+  Optional<ProjectAnalysis> findByIdAndProjectId(String id, String projectId);
+
+  @Query(
+      "select new map(a.id as id,a.commitSha as commit_sha,a.createdAt as created_at,a.complete as"
+          + " complete) from ProjectAnalysis a where a.projectId=:projectId order by a.createdAt"
+          + " desc,a.id desc")
+  List<Map<String, Object>> versionRows(@Param("projectId") String projectId);
+
+  Optional<ProjectAnalysis> findByJobId(String jobId);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select a from ProjectAnalysis a where a.id=:id")
+  Optional<ProjectAnalysis> lockEntity(@Param("id") String id);
+
+  default Optional<Map<String, Object>> findLatest(String projectId) {
+    return findFirstByProjectIdOrderByCreatedAtDescIdDesc(projectId).map(ProjectAnalysis::toData);
   }
 
-  private Map<String, Object> one(String sql, Object... args) {
-    return db.queryForList(sql, args).stream().findFirst().orElseThrow(Problem::missing);
+  default Map<String, Object> findInProject(String projectId, String version) {
+    return findByIdAndProjectId(version, projectId).orElseThrow(Problem::missing).toData();
   }
 
-  public Optional<Map<String, Object>> findLatest(String projectId) {
-    return db
-        .queryForList(
-            "SELECT * FROM project_analyses WHERE project_id=? ORDER BY created_at DESC,id DESC"
-                + " LIMIT 1",
-            projectId)
-        .stream()
-        .findFirst();
+  default List<Map<String, Object>> findVersions(String projectId) {
+    // Version menus do not need every version's large payload/source fields.
+    return versionRows(projectId).stream()
+        .map(
+            row -> {
+              var result = new LinkedHashMap<String, Object>(row);
+              if (result.get("created_at") instanceof java.time.Instant time)
+                result.put("created_at", java.sql.Timestamp.from(time));
+              return (Map<String, Object>) result;
+            })
+        .toList();
   }
 
-  public Map<String, Object> findInProject(String projectId, String version) {
-    return one("SELECT * FROM project_analyses WHERE id=? AND project_id=?", version, projectId);
+  @Transactional
+  default void lockVersion(String id) {
+    lockEntity(id).orElseThrow(Problem::missing);
   }
 
-  public List<Map<String, Object>> findVersions(String projectId) {
-    return db.queryForList(
-        "SELECT id,commit_sha,created_at,complete FROM project_analyses WHERE project_id=? ORDER BY"
-            + " created_at DESC,id DESC",
-        projectId);
-  }
-
-  public void lockVersion(String id) {
-    one("SELECT id FROM project_analyses WHERE id=? FOR UPDATE", id);
-  }
-
-  public void insert(
+  @Transactional
+  default void insert(
       String id,
       String projectId,
       String jobId,
@@ -51,32 +62,17 @@ public class AnalysisRepository {
       String sources,
       String coverage,
       String languages) {
-    db.update(
-        """
-INSERT INTO project_analyses(id,project_id,job_id,commit_sha,schema_version,payload,sources,coverage,languages)
-VALUES(?,?,?,?,?,?,?,?,?)
-""",
-        id,
-        projectId,
-        jobId,
-        sha,
-        "1",
-        payload,
-        sources,
-        coverage,
-        languages);
+    saveAndFlush(
+        new ProjectAnalysis(id, projectId, jobId, sha, payload, sources, coverage, languages));
   }
 
-  public Optional<Map<String, Object>> findByJob(String jobId) {
-    return db.queryForList("SELECT * FROM project_analyses WHERE job_id=?", jobId).stream()
-        .findFirst();
+  default Optional<Map<String, Object>> findByJob(String jobId) {
+    return findByJobId(jobId).map(ProjectAnalysis::toData);
   }
 
-  public void updateDraft(String jobId, String payload, boolean complete) {
-    db.update(
-        "UPDATE project_analyses SET payload=?,complete=? WHERE job_id=?",
-        payload,
-        complete,
-        jobId);
+  @Transactional
+  default void updateDraft(String jobId, String payload, boolean complete) {
+    findByJobId(jobId).ifPresent(a -> a.updateDraft(payload, complete));
+    flush();
   }
 }

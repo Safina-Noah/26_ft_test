@@ -1,37 +1,38 @@
 package team.ft.reponote.image.repository;
 
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import team.ft.reponote.common.error.Problem;
+import team.ft.reponote.image.entity.Image;
 
-@Repository
-public class ImageRepository {
-  private final JdbcTemplate db;
+@Transactional(readOnly = true)
+public interface ImageRepository extends JpaRepository<Image, String> {
+  @Query(
+      "select i.id from Image i where i.userId=:userId and i.imageKind=:kind and ((:projectId is"
+          + " null and i.projectId is null) or i.projectId=:projectId) order by i.createdAt"
+          + " desc,i.id desc")
+  List<String> latestIds(
+      @Param("userId") long userId,
+      @Param("projectId") String projectId,
+      @Param("kind") String kind,
+      org.springframework.data.domain.Pageable page);
 
-  public ImageRepository(JdbcTemplate db) {
-    this.db = db;
+  Optional<Image> findByIdAndUserId(String id, long userId);
+
+  default Optional<String> findLatestId(long userId, String project, String kind) {
+    // Scalar projection: listing cards never fetches image bytes.
+    return latestIds(userId, project, kind, PageRequest.of(0, 1)).stream().findFirst();
   }
 
-  private Map<String, Object> one(String sql, Object... args) {
-    return db.queryForList(sql, args).stream().findFirst().orElseThrow(Problem::missing);
+  default Map<String, Object> findOwned(long userId, String id) {
+    return findByIdAndUserId(id, userId).orElseThrow(Problem::missing).toData();
   }
 
-  public Optional<String> findLatestId(long userId, String project, String kind) {
-    var rows =
-        db.queryForList(
-            "SELECT id FROM images WHERE user_id=? AND image_kind=? AND "
-                + (project == null ? "project_id IS NULL" : "project_id=?")
-                + " ORDER BY created_at DESC,id DESC LIMIT 1",
-            project == null ? new Object[] {userId, kind} : new Object[] {userId, kind, project});
-    return rows.stream().findFirst().map(row -> row.get("id").toString());
-  }
-
-  public Map<String, Object> findOwned(long userId, String id) {
-    return one("SELECT * FROM images WHERE id=? AND user_id=?", id, userId);
-  }
-
-  public void insert(
+  @Transactional
+  default void insert(
       String id,
       long userId,
       String projectId,
@@ -40,18 +41,6 @@ public class ImageRepository {
       int byteSize,
       int width,
       int height) {
-    db.update(
-        "INSERT INTO"
-            + " images(id,user_id,project_id,image_kind,original_name,content_type,byte_size,width_px,height_px)"
-            + " VALUES(?,?,?,?,?,?,?,?,?)",
-        id,
-        userId,
-        projectId,
-        projectId == null ? "profile" : "project",
-        original,
-        type,
-        byteSize,
-        width,
-        height);
+    saveAndFlush(new Image(id, userId, projectId, original, type, byteSize, width, height));
   }
 }

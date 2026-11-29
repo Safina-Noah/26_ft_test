@@ -5,17 +5,15 @@ flowchart LR
   U[사용자] --> R[React / Vite · Vercel]
   R -->|동일 origin 프록시| C[Spring Boot REST Controller]
   C --> S[Service · Transaction]
-  S --> J[User / Project · Spring Data JPA]
-  S --> Q[분석 / 메모 / 이미지 · Spring JDBC]
+  S --> J[전체 도메인 · Spring Data JPA]
   J --> DB[(MariaDB)]
-  Q --> DB
   S --> GH[GitHub OAuth / REST API]
   W[분석 Worker] --> GH
   W --> AI[AI Chat Completions API]
-  W --> Q
+  W --> J
 ```
 
-User와 Project를 JPA로 전환하고, 분석·메모·이미지는 기존 JDBC 구현을 유지합니다. Flyway가 스키마를 관리하고 Hibernate의 `ddl-auto=validate`가 매핑을 검사합니다. 기존 테이블·UUID·마이그레이션 이력을 유지하며 JPA가 테이블을 재생성하지 않습니다.
+User·Project·분석 작업·분석 항목·분석 결과·메모·이미지·이미지 본문을 모두 JPA Entity와 JpaRepository로 관리합니다. Flyway가 스키마를 관리하고 Hibernate의 `ddl-auto=validate`가 매핑을 검사합니다. 기존 테이블·UUID·마이그레이션 이력을 유지하며 JPA가 테이블을 재생성하지 않습니다.
 
 | 화면 동작 | Backend API |
 |---|---|
@@ -56,6 +54,6 @@ sequenceDiagram
 
 GitHub 소유자·저장소명·기본 브랜치는 수집의 식별 정보이므로 임의 변경하지 않고, 로컬 프로젝트 설명만 수정합니다. 없는 ID와 타인 프로젝트는 모두 404입니다.
 
-삭제와 재분석 시작은 같은 프로젝트 행을 잠급니다. 활성 작업이 있으면 PROJECT_BUSY/409이며, 없으면 종속 이미지·메모·분석·작업을 FK 순서대로 정리하고 Project를 삭제합니다. JDBC 정리는 같은 JPA 트랜잭션에 참여합니다. 프로필 이미지·다른 프로젝트·사용자는 유지합니다.
+삭제와 재분석 시작은 같은 프로젝트 행을 잠급니다. 활성 작업이 있으면 PROJECT_BUSY/409이며, 없으면 종속 이미지·메모·분석·작업을 FK 순서대로 정리하고 Project를 삭제합니다. 삭제는 Entity 연관관계의 CascadeType.REMOVE로 처리하고 실패 시 전체 트랜잭션을 롤백합니다. 프로필 이미지·다른 프로젝트·사용자는 유지합니다.
 
-기존 기능별 패키지를 유지하고 `user/entity`, `project/entity`, Project DTO, ProjectDeletionRepository, `test/.../project`를 추가했습니다. 기존 분석·OAuth의 Map 계약은 Entity의 내부 호환 메서드로 유지하며 HTTP에는 사용자 Entity나 토큰을 반환하지 않습니다.
+기존 기능별 패키지를 유지하고 각 도메인에 entity/와 JpaRepository를 둡니다. ProjectDeletionRepository는 제거했습니다. 기존 분석·OAuth의 Map 계약은 Entity의 내부 호환 메서드로 유지하며 HTTP에는 사용자 Entity나 토큰을 반환하지 않습니다.

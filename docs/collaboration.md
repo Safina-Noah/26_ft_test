@@ -11,9 +11,9 @@
 
 ## AI 활용
 
-AI가 기존 구조 분석, User/Project JPA 전환, Project CRUD·검색·DTO, React 연동, 회귀 테스트와 설계 문서 초안을 작성했습니다. 팀원은 직접 분석·수정·검증한 부분을 구분해 기록하고 보고서 본문을 완성해야 합니다.
+AI가 기존 구조 분석, 전체 도메인 JPA 전환, Project CRUD·검색·DTO, React 연동, 회귀 테스트와 설계 문서 초안을 작성했습니다. 팀원은 직접 분석·수정·검증한 부분을 구분해 기록하고 보고서 본문을 완성해야 합니다.
 
-설명할 항목: Entity-FK 대응, Query Method, dirty checking, 트랜잭션과 행 잠금, OAuth native upsert 유지 이유, JDBC/JPA 혼합 구조, 삭제 데이터 범위, 세션·CSRF·소유권 검사. 생성 코드를 그대로 본인이 작성한 것으로 제출하거나 미검증 동작을 성공으로 기록하지 마세요.
+설명할 항목: Entity-FK 대응, Query Method, dirty checking, 트랜잭션과 행 잠금, OAuth native upsert 유지 이유, 복합키·조건부 JPQL UPDATE·삭제 cascade, 삭제 데이터 범위, 세션·CSRF·소유권 검사. 생성 코드를 그대로 본인이 작성한 것으로 제출하거나 미검증 동작을 성공으로 기록하지 마세요.
 
 ## 팀에서 마무리할 항목
 

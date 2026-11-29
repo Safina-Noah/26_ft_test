@@ -5,7 +5,7 @@ GitHub 프로젝트의 코드·커밋과 내 기여를 근거로 학습·면접 
 ## 구성
 
 - `frontend/`: React + Vite, 프로젝트 목록·검색·설명 편집·삭제, 분석·메모 화면.
-- `backend/`: Java 21 + Spring Boot 3.5, User/Project JPA, MariaDB, Spring Security, Swagger. 분석·이미지는 기존 JDBC 사용.
+- `backend/`: Java 21 + Spring Boot 3.5, 전체 도메인 JPA, MariaDB, Spring Security, Swagger.
 - `docs/`: 시스템 구성, ERD, API 명세, 검증 결과, 협업·AI 활용 기록과 보고서 초안.
 
 ## 실행
@@ -44,8 +44,10 @@ cd ../frontend
 npm.cmd run build
 ```
 
-20개 테스트 및 프론트 빌드 통과. 자동 DB 테스트는 H2 호환 모드입니다. 실제 MariaDB·Swagger·배포 결과는 [검증 기록](docs/test-results.md)에 추가해야 합니다.
+23개 테스트 및 프론트 빌드 통과. 자동 DB 테스트는 H2 호환 모드입니다. 실제 MariaDB·Swagger·배포 결과는 [검증 기록](docs/test-results.md)에 추가해야 합니다.
 
 ## 담당 기능과 설계
+
+전체 도메인의 Entity·잠금·삭제 정책과 남겨둔 인프라는 [JPA 저장 계층 안내](docs/persistence.md)에 정리했습니다.
 
 기능별 실제 담당자·PR·리뷰는 [협업 기록](docs/collaboration.md)에 기입합니다. [시스템 구성](docs/architecture.md), [ERD](docs/erd.md), [API 명세](docs/api-spec.md), [설계보고서 초안](docs/design-report.md)을 참고하세요.

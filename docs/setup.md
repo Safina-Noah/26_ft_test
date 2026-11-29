@@ -5,14 +5,14 @@ GitHub에 연결한 프로젝트를 수집하고, 내 커밋과 코드를 근거
 ## 구성
 
 - frontend에는 React + Vite 화면이 있습니다.
-- backend에는 Java 21 + Spring Boot 3.5 + Spring Security + Spring Data JPA / Spring JDBC 서버가 있습니다.
+- backend에는 Java 21 + Spring Boot 3.5 + Spring Security + Spring Data JPA 서버가 있습니다.
 - MariaDB에 사용자, 암호화된 GitHub 연결 정보, 세션, 프로젝트, 분석 작업·버전, 수정 내용, 메모, 이미지 바이트·메타데이터를 저장합니다.
 - AI 기본 주소는 https://open.hasa.re.kr/v1 이며 Chat Completions API를 사용합니다. 기본 모델명은 서비스의 공식 예제에 있는 qwen3-coder입니다.
 - backend/src/main/resources/analysis.schema.json은 저장된 통합 분석의 계약입니다. 각 AI 요청에는 해당 항목의 속성만 추린 작은 스키마를 전달합니다.
 
 ## 백엔드 패키지 구조
 
-backend/src/main/java/team/ft/reponote 아래에서 기능별 패키지를 사용합니다. 각 기능 안의 controller는 HTTP 요청·응답, service는 처리 순서와 트랜잭션, repository는 해당 데이터의 영속성 처리, dto는 전달 형식을 담당합니다.
+backend/src/main/java/team/ft/reponote 아래에서 기능별 패키지를 사용합니다. 각 기능 안의 controller는 HTTP 요청·응답, service는 처리 순서와 트랜잭션, repository는 JPA 기반 영속성 처리, dto는 전달 형식을 담당합니다.
 
 - auth에는 세션 사용자 확인, OAuth 로그인 처리, 보안 설정과 토큰 암호화가 있습니다.
 - user에는 회원 프로필 조회·수정이 있습니다.

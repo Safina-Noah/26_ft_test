@@ -1,27 +1,18 @@
 package team.ft.reponote.image.repository;
 
-import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.transaction.annotation.Transactional;
 import team.ft.reponote.common.error.Problem;
+import team.ft.reponote.image.entity.ImageContent;
 
-@Repository
-public class ImageContentRepository {
-  private final JdbcTemplate db;
-
-  public ImageContentRepository(JdbcTemplate db) {
-    this.db = db;
+@Transactional(readOnly = true)
+public interface ImageContentRepository extends JpaRepository<ImageContent, String> {
+  @Transactional
+  default void insert(String id, byte[] bytes) {
+    saveAndFlush(new ImageContent(id, bytes));
   }
 
-  private Map<String, Object> one(String sql, Object... args) {
-    return db.queryForList(sql, args).stream().findFirst().orElseThrow(Problem::missing);
-  }
-
-  public void insert(String id, byte[] bytes) {
-    db.update("INSERT INTO image_contents(image_id,bytes) VALUES(?,?)", id, bytes);
-  }
-
-  public byte[] findByImageId(String id) {
-    return (byte[]) one("SELECT bytes FROM image_contents WHERE image_id=?", id).get("bytes");
+  default byte[] findByImageId(String id) {
+    return findById(id).orElseThrow(Problem::missing).getBytes();
   }
 }

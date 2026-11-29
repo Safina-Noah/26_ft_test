@@ -1,136 +1,155 @@
 package team.ft.reponote.analysis.repository;
 
-import java.sql.Timestamp;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+import team.ft.reponote.analysis.entity.*;
 import team.ft.reponote.common.error.Problem;
 
-@Repository
-public class AnalysisJobRepository {
-  private final JdbcTemplate db;
+@Transactional(readOnly = true)
+public interface AnalysisJobRepository extends JpaRepository<AnalysisJob, String> {
+  @Query(
+      "select new map(j.id as id,j.status as status,j.stage as stage,j.attempts as attempts,j.sha"
+          + " as sha,j.errorCode as error_code,j.errorMessage as error_message) from AnalysisJob j"
+          + " where j.projectId=:projectId order by j.createdAt desc,j.id desc")
+  List<Map<String, Object>> latestRows(
+      @Param("projectId") String projectId, org.springframework.data.domain.Pageable page);
 
-  public AnalysisJobRepository(JdbcTemplate db) {
-    this.db = db;
-  }
+  @Query(
+      "select new map(j.id as id,j.projectId as project_id,j.status as status,j.stage as"
+          + " stage,j.attempts as attempts,j.sha as sha,j.errorCode as error_code,j.errorMessage as"
+          + " error_message) from AnalysisJob j join j.project p where j.id=:id and"
+          + " p.user.id=:userId")
+  List<Map<String, Object>> ownedRows(@Param("id") String id, @Param("userId") long userId);
 
-  private Map<String, Object> one(String sql, Object... args) {
-    return db.queryForList(sql, args).stream().findFirst().orElseThrow(Problem::missing);
-  }
+  @Query("select j.id from AnalysisJob j where j.activeProject=:projectId")
+  Optional<String> findActiveId(@Param("projectId") String projectId);
 
-  public Map<String, Object> findLatest(String projectId) {
-    return db
-        .queryForList(
-            "SELECT id,status,stage,error_code,error_message,attempts,sha FROM analysis_jobs WHERE"
-                + " project_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
-            projectId)
-        .stream()
+  Optional<AnalysisJob> findFirstByStatusAndNextRunLessThanEqualOrderByCreatedAtAscIdAsc(
+      String status, Instant now);
+
+  default Map<String, Object> findLatest(String projectId) {
+    // Polling needs status only, not the stored repository snapshot.
+    return latestRows(projectId, org.springframework.data.domain.PageRequest.of(0, 1)).stream()
         .findFirst()
         .orElse(Map.of());
   }
 
-  public Map<String, Object> findOwned(long userId, String jobId) {
-    return one(
-        """
-        SELECT j.id,j.project_id,j.status,j.stage,j.attempts,j.sha,j.error_code,j.error_message
-        FROM analysis_jobs j JOIN projects p ON j.project_id=p.id WHERE j.id=? AND p.user_id=?
-        """,
-        jobId,
-        userId);
+  default Map<String, Object> findOwned(long userId, String jobId) {
+    return ownedRows(jobId, userId).stream().findFirst().orElseThrow(Problem::missing);
   }
 
-  public Optional<String> findActiveId(String projectId) {
-    return db
-        .queryForList("SELECT id FROM analysis_jobs WHERE active_project=?", projectId)
-        .stream()
-        .findFirst()
-        .map(row -> row.get("id").toString());
+  @Transactional
+  default void insert(String id, String projectId) {
+    saveAndFlush(new AnalysisJob(id, projectId));
   }
 
-  public void insert(String id, String projectId) {
-    db.update(
-        "INSERT INTO analysis_jobs(id,project_id,status,stage,active_project)"
-            + " VALUES(?,?,'QUEUED','대기',?)",
-        id,
-        projectId,
-        projectId);
+  @Transactional
+  default void failExpired(Instant now) {
+    failExpiredSections(now);
+    failExpiredJobs(now);
   }
 
-  public void failExpired(Instant now) {
-    db.update(
-        "UPDATE analysis_sections SET status='FAILED',error_message='작업이 중단됐어요. 이 항목을 다시 분석해주세요.'"
-            + " WHERE status='RUNNING' AND job_id IN (SELECT id FROM analysis_jobs WHERE"
-            + " status='RUNNING' AND lease_until<?)",
-        Timestamp.from(now));
-    db.update(
-        """
-        UPDATE analysis_jobs SET status='FAILED',stage='실패',active_project=NULL,claim_token=NULL,
-        error_code='LEASE_EXPIRED',error_message='서버가 작업을 완료하지 못했어요. 다시 분석해주세요.'
-        WHERE status='RUNNING' AND lease_until<?
-        """,
-        Timestamp.from(now));
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set s.status='FAILED',s.errorMessage='작업이 중단됐어요. 이 항목을 다시"
+          + " 분석해주세요.' where s.status='RUNNING' and s.id.jobId in (select j.id from AnalysisJob j"
+          + " where j.status='RUNNING' and j.leaseUntil<:now)")
+  int failExpiredSections(@Param("now") Instant now);
+
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set"
+          + " j.status='FAILED',j.stage='실패',j.activeProject=null,j.claimToken=null,j.errorCode='LEASE_EXPIRED',j.errorMessage='서버가"
+          + " 작업을 완료하지 못했어요. 다시 분석해주세요.' where j.status='RUNNING' and j.leaseUntil<:now")
+  int failExpiredJobs(@Param("now") Instant now);
+
+  default Optional<Map<String, Object>> findNextQueued(Instant now) {
+    return findFirstByStatusAndNextRunLessThanEqualOrderByCreatedAtAscIdAsc("QUEUED", now)
+        .map(AnalysisJob::toData);
   }
 
-  public Optional<Map<String, Object>> findNextQueued(Instant now) {
-    return db
-        .queryForList(
-            "SELECT * FROM analysis_jobs WHERE status='QUEUED' AND next_run<=? ORDER BY"
-                + " created_at,id LIMIT 1",
-            Timestamp.from(now))
-        .stream()
-        .findFirst();
+  @Transactional
+  default boolean claim(String id, String claim, Instant now) {
+    return claimQueued(id, claim, now, now.plusSeconds(600)) == 1;
   }
 
-  public boolean claim(String id, String claim, Instant now) {
-    return db.update(
-            """
-UPDATE analysis_jobs SET status='RUNNING',stage='레포 수집',attempts=attempts+1,claim_token=?,lease_until=?,updated_at=?
-WHERE id=? AND status='QUEUED'
-""",
-            claim,
-            Timestamp.from(now.plusSeconds(600)),
-            Timestamp.from(now),
-            id)
-        == 1;
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set j.status='RUNNING',j.stage='레포"
+          + " 수집',j.attempts=j.attempts+1,j.claimToken=:claim,j.leaseUntil=:lease,j.updatedAt=:now"
+          + " where j.id=:id and j.status='QUEUED'")
+  int claimQueued(
+      @Param("id") String id,
+      @Param("claim") String claim,
+      @Param("now") Instant now,
+      @Param("lease") Instant lease);
+
+  @Transactional
+  default boolean updateStage(String id, String claim, String stage) {
+    Instant now = Instant.now();
+    return updateClaimedStage(id, claim, stage, now, now.plusSeconds(600)) == 1;
   }
 
-  public boolean updateStage(String id, String claim, String stage) {
-    return db.update(
-            "UPDATE analysis_jobs SET stage=?,updated_at=?,lease_until=? WHERE id=? AND"
-                + " claim_token=? AND status='RUNNING'",
-            stage,
-            Timestamp.from(Instant.now()),
-            Timestamp.from(Instant.now().plusSeconds(600)),
-            id,
-            claim)
-        == 1;
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set j.stage=:stage,j.updatedAt=:now,j.leaseUntil=:lease where j.id=:id"
+          + " and j.claimToken=:claim and j.status='RUNNING'")
+  int updateClaimedStage(
+      @Param("id") String id,
+      @Param("claim") String claim,
+      @Param("stage") String stage,
+      @Param("now") Instant now,
+      @Param("lease") Instant lease);
+
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("update AnalysisJob j set j.sha=:sha where j.id=:id and j.claimToken=:claim")
+  int pinSha(@Param("id") String id, @Param("claim") String claim, @Param("sha") String sha);
+
+  @Transactional
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select j from AnalysisJob j where j.id=:id")
+  Optional<AnalysisJob> lockEntity(@Param("id") String id);
+
+  @Transactional
+  default Map<String, Object> lockClaim(String id) {
+    var row = lockEntity(id).orElseThrow(Problem::missing).toData();
+    row.keySet().retainAll(Set.of("status", "claim_token"));
+    return row;
   }
 
-  public void pinSha(String id, String claim, String sha) {
-    db.update("UPDATE analysis_jobs SET sha=? WHERE id=? AND claim_token=?", sha, id, claim);
+  @Transactional
+  default Map<String, Object> lockJob(String id) {
+    return lockEntity(id).orElseThrow(Problem::missing).toData();
   }
 
-  public Map<String, Object> lockClaim(String id) {
-    return one("SELECT status,claim_token FROM analysis_jobs WHERE id=? FOR UPDATE", id);
+  @Transactional
+  default void complete(String id, String sha) {
+    completeAt(id, sha, Instant.now());
   }
 
-  public void complete(String id, String sha) {
-    db.update(
-        "UPDATE analysis_jobs SET"
-            + " status='COMPLETED',stage='완료',active_project=NULL,lease_until=NULL,sha=?,updated_at=?"
-            + " WHERE id=?",
-        sha,
-        Timestamp.from(Instant.now()),
-        id);
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set"
+          + " j.status='COMPLETED',j.stage='완료',j.activeProject=null,j.leaseUntil=null,j.sha=:sha,j.updatedAt=:now"
+          + " where j.id=:id")
+  int completeAt(@Param("id") String id, @Param("sha") String sha, @Param("now") Instant now);
+
+  default int attempts(String id) {
+    return findById(id).orElseThrow(Problem::missing).getAttempts();
   }
 
-  public int attempts(String id) {
-    return ((Number) one("SELECT attempts FROM analysis_jobs WHERE id=?", id).get("attempts"))
-        .intValue();
-  }
-
-  public void recordFailure(
+  @Transactional
+  default void recordFailure(
       String id,
       String projectId,
       String claim,
@@ -138,58 +157,72 @@ WHERE id=? AND status='QUEUED'
       int attempts,
       String code,
       String message) {
-    db.update(
-        """
-UPDATE analysis_jobs SET status=?,stage=?,error_code=?,error_message=?,next_run=?,active_project=?,
-lease_until=NULL,claim_token=NULL,updated_at=? WHERE id=? AND claim_token=? AND status='RUNNING'
-""",
+    Instant now = Instant.now();
+    recordClaimedFailure(
+        id,
+        claim,
         retry ? "QUEUED" : "FAILED",
         retry ? "재시도 대기" : "실패",
         code,
         message,
-        Timestamp.from(Instant.now().plusSeconds(attempts * 30L)),
+        now.plusSeconds(attempts * 30L),
         retry ? projectId : null,
-        Timestamp.from(Instant.now()),
-        id,
-        claim);
+        now);
   }
 
-  public Map<String, Object> lockJob(String id) {
-    return one("SELECT * FROM analysis_jobs WHERE id=? FOR UPDATE", id);
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set"
+          + " j.status=:status,j.stage=:stage,j.errorCode=:code,j.errorMessage=:message,j.nextRun=:next,j.activeProject=:active,j.leaseUntil=null,j.claimToken=null,j.updatedAt=:now"
+          + " where j.id=:id and j.claimToken=:claim and j.status='RUNNING'")
+  int recordClaimedFailure(
+      @Param("id") String id,
+      @Param("claim") String claim,
+      @Param("status") String status,
+      @Param("stage") String stage,
+      @Param("code") String code,
+      @Param("message") String message,
+      @Param("next") Instant next,
+      @Param("active") String active,
+      @Param("now") Instant now);
+
+  default String snapshot(String id) {
+    return findById(id).orElseThrow(Problem::missing).getSnapshot();
   }
 
-  public String snapshot(String id) {
-    Object value = one("SELECT snapshot FROM analysis_jobs WHERE id=?", id).get("snapshot");
-    return value == null ? null : value.toString();
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("update AnalysisJob j set j.snapshot=:snapshot where j.id=:id")
+  int saveSnapshot(@Param("id") String id, @Param("snapshot") String snapshot);
+
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set j.status='QUEUED',j.stage='항목별 분석"
+          + " 대기',j.claimToken=null,j.leaseUntil=null,j.nextRun=:next,j.errorCode=null,j.errorMessage=null"
+          + " where j.id=:id")
+  int release(@Param("id") String id, @Param("next") Instant next);
+
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set j.status='FAILED',j.stage='일부 항목"
+          + " 실패',j.activeProject=null,j.claimToken=null,j.leaseUntil=null,j.errorCode='SECTION_FAILED',j.errorMessage='완료된"
+          + " 항목은 저장됐어요. 실패한 항목만 다시 분석할 수 있어요.' where j.id=:id")
+  int partialFailure(@Param("id") String id);
+
+  @Transactional
+  default void resume(String id, String projectId) {
+    resumeAt(id, projectId, Instant.now());
   }
 
-  public void saveSnapshot(String id, String snapshot) {
-    db.update("UPDATE analysis_jobs SET snapshot=? WHERE id=?", snapshot, id);
-  }
-
-  public void release(String id, Instant next) {
-    db.update(
-        "UPDATE analysis_jobs SET status='QUEUED',stage='항목별 분석"
-            + " 대기',claim_token=NULL,lease_until=NULL,next_run=?,error_code=NULL,error_message=NULL"
-            + " WHERE id=?",
-        Timestamp.from(next),
-        id);
-  }
-
-  public void partialFailure(String id) {
-    db.update(
-        "UPDATE analysis_jobs SET status='FAILED',stage='일부 항목"
-            + " 실패',active_project=NULL,claim_token=NULL,lease_until=NULL,error_code='SECTION_FAILED',error_message='완료된"
-            + " 항목은 저장됐어요. 실패한 항목만 다시 분석할 수 있어요.' WHERE id=?",
-        id);
-  }
-
-  public void resume(String id, String projectId) {
-    db.update(
-        "UPDATE analysis_jobs SET status='QUEUED',stage='항목 재분석"
-            + " 대기',active_project=?,next_run=?,error_code=NULL,error_message=NULL WHERE id=?",
-        projectId,
-        Timestamp.from(Instant.now()),
-        id);
-  }
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisJob j set j.status='QUEUED',j.stage='항목 재분석"
+          + " 대기',j.activeProject=:projectId,j.nextRun=:now,j.errorCode=null,j.errorMessage=null"
+          + " where j.id=:id")
+  int resumeAt(
+      @Param("id") String id, @Param("projectId") String projectId, @Param("now") Instant now);
 }

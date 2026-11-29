@@ -1,31 +1,32 @@
 package team.ft.reponote.analysis.repository;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
-import team.ft.reponote.analysis.model.AnalysisSection;
+import org.springframework.data.jpa.repository.*;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+import team.ft.reponote.analysis.entity.*;
 
-@Repository
-public class AnalysisSectionRepository {
-  private final JdbcTemplate db;
+@Transactional(readOnly = true)
+public interface AnalysisSectionRepository
+    extends JpaRepository<AnalysisSectionState, AnalysisSectionId> {
+  List<AnalysisSectionState> findByIdJobId(String jobId);
 
-  public AnalysisSectionRepository(JdbcTemplate db) {
-    this.db = db;
+  default List<Map<String, Object>> find(String jobId) {
+    return findByIdJobId(jobId).stream()
+        .map(
+            state -> {
+              var row = state.toData();
+              row.remove("job_id");
+              return row;
+            })
+        .toList();
   }
 
-  public List<Map<String, Object>> find(String jobId) {
-    return db.queryForList(
-        "SELECT section_key,status,attempts,error_message,next_run,payload FROM analysis_sections"
-            + " WHERE job_id=?",
-        jobId);
-  }
-
-  public List<Map<String, Object>> summary(String jobId) {
+  default List<Map<String, Object>> summary(String jobId) {
     var rows = find(jobId);
     var result = new ArrayList<Map<String, Object>>();
-    for (var section : AnalysisSection.values())
+    for (var section : team.ft.reponote.analysis.model.AnalysisSection.values())
       for (var row : rows) {
         if (!section.key().equals(row.get("section_key"))) continue;
         var value = new LinkedHashMap<>(row);
@@ -37,63 +38,83 @@ public class AnalysisSectionRepository {
     return result;
   }
 
-  public void initialize(String jobId) {
-    for (var section : AnalysisSection.values())
-      db.update(
-          "INSERT INTO analysis_sections(job_id,section_key,status) VALUES(?,?,?)",
-          jobId,
-          section.key(),
-          section == AnalysisSection.INTERVIEW ? "BLOCKED" : "PENDING");
+  @Transactional
+  default void initialize(String jobId) {
+    var rows = new ArrayList<AnalysisSectionState>();
+    for (var section : team.ft.reponote.analysis.model.AnalysisSection.values())
+      rows.add(
+          new AnalysisSectionState(
+              jobId,
+              section.key(),
+              section == team.ft.reponote.analysis.model.AnalysisSection.INTERVIEW
+                  ? "BLOCKED"
+                  : "PENDING"));
+    saveAllAndFlush(rows);
   }
 
-  public void begin(String jobId, String key) {
-    db.update(
-        "UPDATE analysis_sections SET status='RUNNING',attempts=attempts+1,error_message=NULL WHERE"
-            + " job_id=? AND section_key=? AND status='PENDING'",
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set"
+          + " s.status='RUNNING',s.attempts=s.attempts+1,s.errorMessage=null where"
+          + " s.id.jobId=:jobId and s.id.sectionKey=:key and s.status='PENDING'")
+  int begin(@Param("jobId") String jobId, @Param("key") String key);
+
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set"
+          + " s.status='COMPLETED',s.payload=:payload,s.errorMessage=null where s.id.jobId=:jobId"
+          + " and s.id.sectionKey=:key")
+  int complete(
+      @Param("jobId") String jobId, @Param("key") String key, @Param("payload") String payload);
+
+  @Transactional
+  default void failure(String jobId, String key, boolean retry, int attempts, String message) {
+    recordFailure(
         jobId,
-        key);
-  }
-
-  public void complete(String jobId, String key, String payload) {
-    db.update(
-        "UPDATE analysis_sections SET status='COMPLETED',payload=?,error_message=NULL WHERE"
-            + " job_id=? AND section_key=?",
-        payload,
-        jobId,
-        key);
-  }
-
-  public void failure(String jobId, String key, boolean retry, int attempts, String message) {
-    db.update(
-        "UPDATE analysis_sections SET status=?,error_message=?,next_run=? WHERE job_id=? AND"
-            + " section_key=?",
+        key,
         retry ? "PENDING" : "FAILED",
         message,
-        Timestamp.from(Instant.now().plusSeconds(attempts * 30L)),
-        jobId,
-        key);
+        Instant.now().plusSeconds(attempts * 30L));
   }
 
-  public void unblockInterview(String jobId) {
-    db.update(
-        "UPDATE analysis_sections SET status='PENDING' WHERE job_id=? AND section_key='interview'"
-            + " AND status='BLOCKED'",
-        jobId);
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set s.status=:status,s.errorMessage=:message,s.nextRun=:next"
+          + " where s.id.jobId=:jobId and s.id.sectionKey=:key")
+  int recordFailure(
+      @Param("jobId") String jobId,
+      @Param("key") String key,
+      @Param("status") String status,
+      @Param("message") String message,
+      @Param("next") Instant next);
+
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set s.status='PENDING' where s.id.jobId=:jobId and"
+          + " s.id.sectionKey='interview' and s.status='BLOCKED'")
+  int unblockInterview(@Param("jobId") String jobId);
+
+  @Transactional
+  default void reset(String jobId, String key) {
+    resetAt(jobId, key, Instant.now());
   }
 
-  public void reset(String jobId, String key) {
-    db.update(
-        "UPDATE analysis_sections SET status='PENDING',attempts=0,error_message=NULL,next_run=?"
-            + " WHERE job_id=? AND section_key=?",
-        Timestamp.from(Instant.now()),
-        jobId,
-        key);
-  }
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set"
+          + " s.status='PENDING',s.attempts=0,s.errorMessage=null,s.nextRun=:now where"
+          + " s.id.jobId=:jobId and s.id.sectionKey=:key")
+  int resetAt(@Param("jobId") String jobId, @Param("key") String key, @Param("now") Instant now);
 
-  public void failInterrupted(String jobId) {
-    db.update(
-        "UPDATE analysis_sections SET status='FAILED',error_message='작업이 중단됐어요. 이 항목을 다시 분석해주세요.'"
-            + " WHERE job_id=? AND status='RUNNING'",
-        jobId);
-  }
+  @Transactional
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      "update AnalysisSectionState s set s.status='FAILED',s.errorMessage='작업이 중단됐어요. 이 항목을 다시"
+          + " 분석해주세요.' where s.id.jobId=:jobId and s.status='RUNNING'")
+  int failInterrupted(@Param("jobId") String jobId);
 }

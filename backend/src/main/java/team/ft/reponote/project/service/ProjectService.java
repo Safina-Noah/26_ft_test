@@ -3,21 +3,19 @@ package team.ft.reponote.project.service;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import team.ft.reponote.analysis.repository.AnalysisJobRepository;
 import team.ft.reponote.analysis.repository.AnalysisRepository;
 import team.ft.reponote.common.error.Problem;
 import team.ft.reponote.github.client.GitHubClient;
 import team.ft.reponote.image.service.ImageService;
-import team.ft.reponote.project.repository.ProjectRepository;
-import team.ft.reponote.project.repository.ProjectDeletionRepository;
 import team.ft.reponote.project.dto.*;
 import team.ft.reponote.project.entity.Project;
-import org.springframework.transaction.annotation.Transactional;
+import team.ft.reponote.project.repository.ProjectRepository;
 
 @Service
 public class ProjectService {
   private final ProjectRepository projects;
-  private final ProjectDeletionRepository deletion;
   private final ProjectRegistrationService registrations;
   private final AnalysisRepository analyses;
   private final AnalysisJobRepository jobs;
@@ -27,7 +25,6 @@ public class ProjectService {
 
   public ProjectService(
       ProjectRepository projects,
-      ProjectDeletionRepository deletion,
       ProjectRegistrationService registrations,
       AnalysisRepository analyses,
       AnalysisJobRepository jobs,
@@ -35,7 +32,6 @@ public class ProjectService {
       GitHubClient github,
       team.ft.reponote.analysis.repository.AnalysisSectionRepository sections) {
     this.projects = projects;
-    this.deletion = deletion;
     this.registrations = registrations;
     this.analyses = analyses;
     this.jobs = jobs;
@@ -46,9 +42,11 @@ public class ProjectService {
 
   @Transactional(readOnly = true)
   public List<ProjectCardResponse> list(long userId, String keyword) {
-    List<Project> found = keyword == null || keyword.isBlank()
-        ? projects.findByUserIdOrderByCreatedAtDescIdAsc(userId)
-        : projects.findByUserIdAndRepoNameContainingIgnoreCaseOrderByCreatedAtDescIdAsc(userId, keyword.trim());
+    List<Project> found =
+        keyword == null || keyword.isBlank()
+            ? projects.findByUserIdOrderByCreatedAtDescIdAsc(userId)
+            : projects.findByUserIdAndRepoNameContainingIgnoreCaseOrderByCreatedAtDescIdAsc(
+                userId, keyword.trim());
     return found.stream().map(p -> card(userId, p.toData())).toList();
   }
 
@@ -61,22 +59,33 @@ public class ProjectService {
     var latest = analyses.findLatest(id);
     var job = new LinkedHashMap<>(jobs.findLatest(id));
     if (job.get("id") != null) job.put("sections", sections.summary(job.get("id").toString()));
-    boolean complete = latest
+    boolean complete =
+        latest
             .map(
                 a ->
                     Boolean.TRUE.equals(a.get("complete"))
                         || Integer.valueOf(1).equals(a.get("complete")))
             .orElse(false);
-    return new ProjectCardResponse(id, (String) p.get("owner_login"), (String) p.get("repo_name"),
-        (String) p.get("description"), (String) p.get("repo_type"), latest.isPresent(),
-        "violet", "image", List.of(), job, complete,
+    return new ProjectCardResponse(
+        id,
+        (String) p.get("owner_login"),
+        (String) p.get("repo_name"),
+        (String) p.get("description"),
+        (String) p.get("repo_type"),
+        latest.isPresent(),
+        "violet",
+        "image",
+        List.of(),
+        job,
+        complete,
         images.latestUrl(userId, id, "project").orElse(null),
         latest.map(a -> a.get("id").toString()).orElse(null));
   }
 
   @Transactional(readOnly = true)
   public ProjectResponse get(long userId, String id) {
-    return ProjectResponse.from(projects.findByIdAndUserId(id, userId).orElseThrow(Problem::missing));
+    return ProjectResponse.from(
+        projects.findByIdAndUserId(id, userId).orElseThrow(Problem::missing));
   }
 
   @Transactional
@@ -91,13 +100,17 @@ public class ProjectService {
     Project project = projects.lockByIdAndUserId(id, userId).orElseThrow(Problem::missing);
     if (jobs.findActiveId(id).isPresent())
       throw new Problem(HttpStatus.CONFLICT, "PROJECT_BUSY", "분석이 끝난 뒤 프로젝트를 삭제해주세요.", false);
-    deletion.deleteDependents(id);
+    // JPA cascades remove analyses/writings, jobs/sections and images/content.
     projects.delete(project);
     projects.flush();
   }
 
   public ProjectResponse create(long userId, ProjectCreateRequest input) {
-    var result = register(userId, new RegisterProjectsRequest(List.of(new RepositorySelection(input.owner(), input.name()))));
+    var result =
+        register(
+            userId,
+            new RegisterProjectsRequest(
+                List.of(new RepositorySelection(input.owner(), input.name()))));
     return get(userId, result.projectIds().getFirst());
   }
 

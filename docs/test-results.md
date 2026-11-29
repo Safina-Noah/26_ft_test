@@ -5,7 +5,7 @@
 ## 실제 실행 결과
 
 - Java 21, `backend/gradlew.bat test bootJar --console=plain`: 성공.
-- JUnit 총 20개: 실패 0, 오류 0. 신규 ProjectCrudIntegrationTest 6개 포함.
+- JUnit 총 23개: 실패 0, 오류 0. 신규 ProjectCrudIntegrationTest 9개 포함.
 - `frontend/npm.cmd run build`: 성공.
 - `git diff --check`: 통과.
 
@@ -16,11 +16,14 @@
 | 설명 수정 | 200, 실제 DB description 변경 | 일치 |
 | 활성 분석 중 삭제 | 409 PROJECT_BUSY | 일치 |
 | 분석 종료 후 삭제 | 204, 연관 데이터 정리 | 일치 |
-| 삭제 중 오류 | JPA/JDBC 트랜잭션 전체 롤백 | 일치 |
+| 삭제 중 오류 | JPA cascade 삭제 전체 롤백 | 일치 |
 | 타 사용자 조회·수정·삭제 | 404 | 일치 |
 | 로그인 없음 / CSRF 없음 | 401 / 403 | 일치 |
 | 잘못된 등록·수정 입력 | 400, DB 변경 없음 | 일치 |
 | Swagger 문서·UI | 200, CRUD 경로·201/204 명세 | 일치 |
+| 동시 작업 선점 8회 | 승자 1개, 오래된 claim 토큰 거부 | 일치 |
+| 이미지 ID 조회 | SQL 1회, Entity·바이너리 로딩 0회 | 일치 |
+| 프로젝트 삭제 후 프로필 이미지 | 원본 바이트와 사용자 유지 | 일치 |
 | 기존 일괄 등록·OAuth 갱신 | 기존 ID·프로필 유지 | 일치 |
 | 기존 인증·분석·마이그레이션 회귀 | 이전 테스트 유지 | 일치 |
 
