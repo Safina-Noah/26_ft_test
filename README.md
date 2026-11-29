@@ -33,7 +33,7 @@ npm.cmd run dev
 - Backend: 기본 http://localhost:8080, 이 PC의 기존 로컬 설정은 http://localhost:18080
 - Swagger: 로그인한 Frontend와 같은 origin의 `/swagger-ui/index.html`. 먼저 `/api/csrf`를 열어 CSRF 쿠키를 발급합니다.
 - 배포 Backend 설정 주소: https://two6-ft-test.onrender.com — 이번 변경 후 배포 성공 여부는 별도 확인 필요.
-- Vercel Frontend URL: 팀이 실제 배포 URL 확인 후 기입.
+- Vercel Frontend: https://26-ft-test-dv8k.vercel.app (현재 GitHub 로그인 콜백 기준 도메인).
 
 ## 검증
 

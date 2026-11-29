@@ -63,6 +63,8 @@ Validation 문구는 locale에 따라 달라집니다. CSRF 오류는 Spring Sec
 2. 같은 프론트 origin의 `/api/csrf`를 열어 XSRF-TOKEN 쿠키를 발급받습니다.
 3. 같은 origin의 `/swagger-ui/index.html`을 엽니다. Vite/Vercel 프록시 경로를 추가했습니다.
 4. Swagger는 같은 origin의 세션 쿠키와 XSRF-TOKEN → X-XSRF-TOKEN 설정을 사용합니다. Bearer 방식이 아닙니다.
+
+OpenApiConfig의 서버 URL은 `/`로 지정합니다. 프록시 뒤에서 Render 도메인이 생성되면 로그인한 Vercel origin의 쿠키가 전달되지 않기 때문입니다.
 5. POST → GET → PUT → GET으로 수정 확인 → 분석 종료 후 DELETE → GET 404를 실행합니다.
 6. MariaDB SELECT로 실제 변경을 확인하고 오류 시나리오를 기록합니다.
 

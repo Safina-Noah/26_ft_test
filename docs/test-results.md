@@ -31,6 +31,8 @@
 
 ## 실제 환경에서 추가할 증거
 
+2026-11-30 배포 사이트 점검: https://26-ft-test-dv8k.vercel.app 의 초기 로그인 화면, GitHub OAuth 로그인 페이지 전환, /api/health의 UP·githubConfigured=true·aiConfigured=true, Swagger UI의 Project CRUD 명세 로드를 직접 확인했습니다. 인증 이후 프로젝트·분석·메모·파일 기능은 GitHub 로그인 후 추가 점검이 필요합니다. Swagger가 Render 주소를 서버 URL로 생성하는 문제를 발견해 현재 origin을 쓰도록 OpenApiConfig를 추가하고 회귀 테스트에 포함했습니다.
+
 | 확인 항목 | 현재 상태 | 담당자 / 결과·증거 |
 |---|---|---|
 | MariaDB 저장·수정·삭제 및 FK | 이 변경에서 미검증 | |

@@ -372,6 +372,7 @@ class ProjectCrudIntegrationTest {
     mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
     mvc.perform(get("/v3/api-docs"))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.servers[0].url").value("/"))
         .andExpect(jsonPath("$.paths['/api/projects'].post.responses['201']").exists())
         .andExpect(jsonPath("$.paths['/api/projects/{id}'].get").exists())
         .andExpect(jsonPath("$.paths['/api/projects/{id}'].put").exists())
